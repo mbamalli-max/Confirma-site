@@ -778,11 +778,6 @@ export async function buildVerifiedReportPdf({
   ];
   let ly = drawReportSectionTitle(doc, 88, "Appendix", "Transaction Ledger", "All confirmed account entries, oldest to newest");
 
-  doc.save();
-  doc.roundedRect(REPORT_LEFT, ly, REPORT_WIDTH, 82, 6).fill(REPORT.panel);
-  doc.restore();
-  doc.fillColor(REPORT.green).font("Helvetica-Bold").fontSize(7.5)
-    .text("TRANSACTION TYPE GUIDE", REPORT_LEFT + 14, ly + 10, { characterSpacing: 0.8 });
   const typeGuideLeft = [
     ["sale", "Revenue from goods or services sold"],
     ["purchase", "Goods or stock bought"],
@@ -796,13 +791,29 @@ export async function buildVerifiedReportPdf({
     ["liability_out", "Recorded loan repayment"]
   ];
   const tgCol2X = REPORT_LEFT + 255;
+  const typeGuideRowHeight = (desc, width) => {
+    doc.font("Helvetica").fontSize(7.5);
+    return doc.heightOfString(desc, { width });
+  };
+  const typeGuideColumnHeight = (rows, width) => rows.reduce((height, [, desc], index) => (
+    height + typeGuideRowHeight(desc, width) + (index === rows.length - 1 ? 0 : 3)
+  ), 0);
+  const typeGuideHeight = 24 + Math.max(
+    typeGuideColumnHeight(typeGuideLeft, 155),
+    typeGuideColumnHeight(typeGuideRight, 163)
+  ) + 12;
+  doc.save();
+  doc.roundedRect(REPORT_LEFT, ly, REPORT_WIDTH, typeGuideHeight, 6).fill(REPORT.panel);
+  doc.restore();
+  doc.fillColor(REPORT.green).font("Helvetica-Bold").fontSize(7.5)
+    .text("TRANSACTION TYPE GUIDE", REPORT_LEFT + 14, ly + 10, { characterSpacing: 0.8 });
   let tgY = ly + 24;
   typeGuideLeft.forEach(([code, desc]) => {
     doc.font("Helvetica-Bold").fontSize(7.5).fillColor(REPORT.ink)
       .text(code, REPORT_LEFT + 14, tgY, { width: 68 });
     doc.font("Helvetica").fontSize(7.5).fillColor(REPORT.muted)
       .text(desc, REPORT_LEFT + 86, tgY, { width: 155 });
-    tgY += 13;
+    tgY += typeGuideRowHeight(desc, 155) + 3;
   });
   tgY = ly + 24;
   typeGuideRight.forEach(([code, desc]) => {
@@ -810,12 +821,11 @@ export async function buildVerifiedReportPdf({
       .text(code, tgCol2X, tgY, { width: 82 });
     doc.font("Helvetica").fontSize(7.5).fillColor(REPORT.muted)
       .text(desc, tgCol2X + 86, tgY, { width: 163 });
-    tgY += 13;
+    tgY += typeGuideRowHeight(desc, 163) + 3;
   });
-  ly += 90;
+  ly += typeGuideHeight + 8;
 
   ly = drawReportTableHeader(doc, ly, ledgerColumns) + 6;
-  const ledgerTotalsByCurrency = new Map();
 
   entries.forEach((entry, index) => {
     if (ly > REPORT_BOTTOM - 40) {
@@ -827,7 +837,6 @@ export async function buildVerifiedReportPdf({
     const payload = entry.payload || {};
     const amountMinor = Number(payload.amount_minor || 0);
     const entryCurrency = getEntryCurrency(entry, reportCurrency);
-    ledgerTotalsByCurrency.set(entryCurrency, (ledgerTotalsByCurrency.get(entryCurrency) || 0) + amountMinor);
     if (index % 2 === 1) {
       doc.save();
       doc.rect(REPORT_LEFT, ly - 4, REPORT_WIDTH, 20).fill(REPORT.panel);
@@ -844,23 +853,41 @@ export async function buildVerifiedReportPdf({
     ly += 20;
   });
 
-  const ledgerTotals = [...ledgerTotalsByCurrency.entries()].sort(([currencyA], [currencyB]) => currencyA.localeCompare(currencyB));
-  if (ly > REPORT_BOTTOM - ((ledgerTotals.length + 1) * 22 + 20)) {
+  const ledgerActivityByCurrency = statementsByCurrency.map(({ currency, statements: currencyStatements }) => ({
+    currency,
+    inflows: currencyStatements.incomeStatement.grossRevenue + currencyStatements.incomeStatement.otherIncome,
+    outflows: currencyStatements.incomeStatement.costOfGoods + currencyStatements.incomeStatement.operatingExpenses
+  }));
+  const ledgerActivityHeight = Math.max(1, ledgerActivityByCurrency.length) * 60;
+  if (ly > REPORT_BOTTOM - (ledgerActivityHeight + 20)) {
     doc.addPage();
     drawReportBand(doc, "Transaction Ledger");
-    ly = drawReportSectionTitle(doc, 88, "Appendix", "Transaction Ledger totals", null);
+    ly = drawReportSectionTitle(doc, 88, "Appendix", "Transaction Ledger activity", null);
   }
   doc.moveTo(REPORT_LEFT, ly).lineTo(REPORT_RIGHT, ly).strokeColor(REPORT.line).lineWidth(1).stroke();
   ly += 8;
   doc.save();
-  doc.rect(REPORT_LEFT, ly - 4, REPORT_WIDTH, 24 + Math.max(0, ledgerTotals.length - 1) * 20).fill(REPORT.soft);
+  doc.rect(REPORT_LEFT, ly - 4, REPORT_WIDTH, ledgerActivityHeight).fill(REPORT.soft);
   doc.restore();
-  doc.font("Helvetica-Bold").fontSize(9.5).fillColor(REPORT.ink)
-    .text(ledgerTotals.length > 1 ? "TOTAL RECORDED AMOUNTS BY CURRENCY" : "TOTAL RECORDED AMOUNT",
-      REPORT_LEFT + 6, ly + 3, { width: 260 });
-  ledgerTotals.forEach(([currency, amountMinor], index) => {
+  ledgerActivityByCurrency.forEach(({ currency, inflows, outflows }, index) => {
+    const activityY = ly + 3 + (index * 60);
+    doc.font("Helvetica-Bold").fontSize(9.5).fillColor(REPORT.ink)
+      .text(currency, REPORT_LEFT + 6, activityY, { width: 80 });
+    doc.font("Helvetica").fontSize(9.5).fillColor(REPORT.ink)
+      .text("Recorded Inflows", REPORT_LEFT + 92, activityY, { width: 180 })
+      .text("Recorded Outflows", REPORT_LEFT + 92, activityY + 20, { width: 180 });
+    doc.font("Helvetica-Bold").fontSize(9.5).fillColor(REPORT.ink)
+      .text("Net Recorded Activity", REPORT_LEFT + 92, activityY + 40, { width: 180 });
     doc.font("Helvetica-Bold").fontSize(9.5).fillColor(REPORT.green)
-      .text(formatMoney(amountMinor, currency), REPORT_LEFT, ly + 3 + (index * 20), {
+      .text(formatMoney(inflows, currency), REPORT_LEFT, activityY, {
+        width: REPORT_WIDTH - 6,
+        align: "right"
+      })
+      .text(formatMoney(outflows, currency), REPORT_LEFT, activityY + 20, {
+        width: REPORT_WIDTH - 6,
+        align: "right"
+      })
+      .text(formatMoney(inflows - outflows, currency), REPORT_LEFT, activityY + 40, {
         width: REPORT_WIDTH - 6,
         align: "right"
       });

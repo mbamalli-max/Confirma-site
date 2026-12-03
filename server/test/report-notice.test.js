@@ -72,3 +72,45 @@ test("Verified Report omits the restrictive notice", async () => {
   assert.equal(text.includes("Konfirmata Verified Report"), true);
   assert.equal(text.includes("Page 1 of"), true);
 });
+
+test("Verified Report ledger summarizes classified activity", async () => {
+  const entries = [
+    ["sale", 250000, "2026-12-01T12:00:00.000Z"],
+    ["purchase", 90000, "2026-12-01T13:00:00.000Z"],
+    ["payment", 40000, "2026-12-02T12:00:00.000Z"],
+    ["sale", 120000, "2026-12-02T13:00:00.000Z"],
+    ["sale", 60000, "2026-12-03T12:00:00.000Z"]
+  ].map(([transaction_type, amount_minor, confirmed_at], index) => ({
+    entry_hash: String(index + 1).repeat(64),
+    entry_id: `ledger-entry-${index + 1}`,
+    device_identity: "fixture-device-001",
+    confirmed_at,
+    evidence_level: "server_attested",
+    payload: {
+      id: `ledger-entry-${index + 1}`,
+      transaction_type,
+      amount_minor,
+      currency: "USD",
+      label: `Fixture ${transaction_type}`,
+      signature: "fixture-entry-signature"
+    }
+  }));
+  const pdf = await buildVerifiedReportPdf({
+    attestation: { ...attestation, entries, entry_count: entries.length },
+    businessName: "Fixture Business",
+    phoneNumber: "+15551234567",
+    email: "fixture@example.test",
+    tier: "free",
+    windowDays: 30,
+    amountKobo: 0,
+    keyRotationEvents: 0,
+    pdfOptions: { uncompressed: true }
+  });
+  const text = readUncompressedPdfText(pdf);
+
+  assert.equal(text.includes("Recorded Inflows"), true);
+  assert.equal(text.includes("Recorded Outflows"), true);
+  assert.equal(text.includes("Net Recorded Activity"), true);
+  assert.equal(text.includes("USD 3,000.00"), true);
+  assert.equal(text.includes("TOTAL RECORDED AMOUNT"), false);
+});
