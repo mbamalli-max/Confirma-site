@@ -14,8 +14,7 @@ import {
 } from "../report-statements.js";
 
 const VERIFY_BASE_URL = process.env.VERIFY_BASE_URL || "https://konfirmata.com";
-const PATENT_NOTICE = "Protected under USPTO Provisional Application 63/987,858. Konfirmata Temporal Attestation System (TAS). Unauthorized reproduction of this attestation mechanism is prohibited.";
-const VERIFIED_REPORT_TEMPLATE_VERSION = "2026-05-16-redesign";
+const VERIFIED_REPORT_TEMPLATE_VERSION = "2026-12-03-open-notice";
 let resendModulePromise = null;
 let pdfkitModulePromise = null;
 let qrCodeModulePromise = null;
@@ -456,7 +455,7 @@ function drawReportIntegrityField(doc, y, label, value, mono) {
   return valueY + h + 14;
 }
 
-async function buildVerifiedReportPdf({
+export async function buildVerifiedReportPdf({
   attestation,
   businessName,
   phoneNumber,
@@ -464,11 +463,17 @@ async function buildVerifiedReportPdf({
   tier,
   windowDays,
   amountKobo,
-  keyRotationEvents
+  keyRotationEvents,
+  pdfOptions = {}
 }) {
   const PDFDocument = await getPdfDocumentConstructor();
   const QRCode = await getQrCodeModule();
-  const doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true });
+  const doc = new PDFDocument({
+    size: "A4",
+    margin: 50,
+    bufferPages: true,
+    ...(pdfOptions.uncompressed ? { compress: false } : {})
+  });
   doc.info.Title = "Konfirmata Verified Report";
   doc.info.Subject = `Verified report template ${VERIFIED_REPORT_TEMPLATE_VERSION}`;
   const chunks = [];
@@ -897,8 +902,7 @@ async function buildVerifiedReportPdf({
   }
   doc.moveTo(REPORT_LEFT, iy + 2).lineTo(REPORT_RIGHT, iy + 2)
     .strokeColor(REPORT.line).lineWidth(1).stroke();
-  doc.font("Helvetica").fontSize(7.5).fillColor(REPORT.muted)
-    .text(PATENT_NOTICE, REPORT_LEFT, iy + 12, { width: REPORT_WIDTH, lineGap: 2 });
+  // PENDING LEGAL REVIEW — do not enable: "The verification method is published royalty-free; anyone may build a verifier."
 
   // ---------- PAGE FOOTERS ----------
   const pageRange = doc.bufferedPageRange();
@@ -911,7 +915,7 @@ async function buildVerifiedReportPdf({
     doc.moveTo(REPORT_LEFT, fy).lineTo(REPORT_RIGHT, fy)
       .strokeColor(REPORT.line).lineWidth(1).stroke();
     doc.font("Helvetica").fontSize(7).fillColor(REPORT.muted)
-      .text("Konfirmata Verified Report  ·  USPTO Provisional Application 63/987,858", REPORT_LEFT, fy + 8, {
+      .text("Konfirmata Verified Report", REPORT_LEFT, fy + 8, {
         width: 380, lineBreak: false
       });
     doc.font("Helvetica-Bold").fontSize(7).fillColor(REPORT.muted)
